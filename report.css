@@ -26,10 +26,11 @@ a:hover { text-decoration: underline; }
 .wrap { max-width: 1320px; margin: 0 auto; padding: 24px; display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 28px; }
 nav { position: sticky; top: 84px; align-self: start; max-height: calc(100vh - 100px); overflow: auto; }
 nav h4 { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); margin: 0 8px 6px; }
-nav a { display: flex; justify-content: space-between; gap: 8px; padding: 5px 8px; border-radius: 6px; color: var(--ink); font-size: 13px; }
+nav a { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 6px; color: var(--ink); font-size: 13px; }
 nav a:hover { background: #e9ecf1; text-decoration: none; }
 nav a.dim { color: var(--faint); }
-nav .n { font: 600 11.5px/18px var(--mono); color: var(--green); }
+nav .n { margin-left: auto; font: 600 11.5px/18px var(--mono); color: var(--green); }
+nav .warn { color: var(--red); font-size: 12px; line-height: 1; cursor: help; }
 
 .hero { margin-bottom: 18px; }
 .hero h1 { font-size: 22px; font-weight: 650; letter-spacing: -.02em; }

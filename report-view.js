@@ -240,7 +240,7 @@
     if (!v.misc) v.statusEl = header.appendChild(el("span", "pill"));
     if (v.d) {
       v.headEl = header.appendChild(el("span", "head"));
-      setHead(v.headEl, "checking");
+      setHead(v, "checking");
     }
     header.appendChild(el("span", "grow"));
     v.noteEl = header.appendChild(el("span", "quiet", v.misc ? "every PR across the monorepo" : ""));
@@ -275,9 +275,29 @@
     behind: (n) => n === null ? "Warning: behind main" : "Warning: " + n + (n === 1 ? " commit" : " commits") + " behind main",
   };
 
-  function setHead(node, status, behind) {
-    node.dataset.headStatus = status;
-    node.textContent = HEAD_TEXT[status](behind);
+  function setHead(v, status, behind) {
+    v.headStatus = status;
+    v.behind = behind;
+    v.headEl.dataset.headStatus = status;
+    v.headEl.textContent = HEAD_TEXT[status](behind);
+    if (v.navEl) syncNavWarning(v);
+  }
+
+  // Sidebar echo of the card's "behind main" state, so a stale component shows
+  // without scrolling to its card. Re-synced when the check lands.
+  function navWarning(v) {
+    if (v.headStatus !== "behind") return null;
+    const warn = el("span", "warn", "\u26A0\uFE0E");
+    warn.title = HEAD_TEXT.behind(v.behind);
+    warn.setAttribute("aria-label", warn.title);
+    return warn;
+  }
+
+  function syncNavWarning(v) {
+    const old = v.navEl.querySelector(".warn");
+    if (old) old.remove();
+    const warn = navWarning(v);
+    if (warn) v.navEl.insertBefore(warn, v.navEl.children[1] || null);
   }
 
   function readCache(key) {
@@ -328,7 +348,7 @@
     const groups = new Map();
     for (const v of views) {
       if (!v.d || !v.d.head) {
-        if (v.headEl) setHead(v.headEl, "unknown");
+        if (v.headEl) setHead(v, "unknown");
         continue;
       }
       const key = v.d.repo + "@" + v.d.head;
@@ -337,8 +357,8 @@
     }
     for (const group of groups.values()) {
       commitsBehind(group[0].d).then(
-        (behind) => group.forEach((v) => setHead(v.headEl, behind === 0 ? "current" : "behind", behind)),
-        () => group.forEach((v) => setHead(v.headEl, "unknown")),
+        (behind) => group.forEach((v) => setHead(v, behind === 0 ? "current" : "behind", behind)),
+        () => group.forEach((v) => setHead(v, "unknown")),
       );
     }
   }
@@ -400,8 +420,11 @@
     for (const v of mainViews) {
       const a = nav.appendChild(el("a", isQuiet(v) ? "dim" : ""));
       a.href = "#" + v.id;
+      v.navEl = a;
       const shown = v.path ? v.path.split("/").pop() : v.name.replace("bcgov/", "");
       a.appendChild(el("span", null, shown));
+      const warn = navWarning(v);
+      if (warn) a.appendChild(warn);
       const n = currentRows(v).length;
       if (n && !isQuiet(v)) a.appendChild(el("span", "n", String(n)));
     }
