@@ -10,6 +10,21 @@
   const REPORT_LINKS = { pre: "../pre-release-report/pre-release-report.html", post: "../post-release-report/post-release-report.html" };
   const HEAD_CACHE_MS = 5 * 60 * 1000;
   const MISC_TITLE = "Miscellaneous business-ui";
+  const VERSIONS_TITLE = "Repo Versions";
+  // Release-note names for the Repo Versions tiles, keyed by tile name.
+  const DISPLAY_NAMES = {
+    "business-edit-ui": "Edit UI",
+    "business-filings-ui": "Filings UI",
+    "business-create-ui": "Create UI",
+    "business-dashboard-ui": "Business Dashboard UI",
+    "business-registry-dashboard": "Business Registry Dashboard",
+    "legal-api": "Business API",
+    "queue_services/business-bn": "Business BN",
+    "queue_services/business-digital-credentials": "Business Digital Credentials",
+    "queue_services/business-emailer": "Business Emailer",
+    "queue_services/business-filer": "Business Filer",
+    "queue_services/business-pay": "Business Pay",
+  };
   let dynamic = true;
 
   function el(tag, className, text) {
@@ -214,12 +229,12 @@
     return ['<table border="1">', "  <tr><th>Title</th><th>Author</th><th>PR</th><th>Ticket</th><th>Merged_Date</th><th>Commit</th></tr>", ...lines, "</table>"].join("\n");
   }
 
-  async function copyToClipboard(text) {
+  // html: also offer the text as rich content (tables); omit for plain bullets.
+  async function copyToClipboard(text, html) {
     try {
-      await navigator.clipboard.write([new ClipboardItem({
-        "text/html": new Blob([text], { type: "text/html" }),
-        "text/plain": new Blob([text], { type: "text/plain" }),
-      })]);
+      const item = { "text/plain": new Blob([text], { type: "text/plain" }) };
+      if (html) item["text/html"] = new Blob([html], { type: "text/html" });
+      await navigator.clipboard.write([new ClipboardItem(item)]);
     } catch {
       const area = el("textarea");
       area.value = text;
@@ -249,7 +264,8 @@
       copy.type = "button";
       v.copyEl = copy;
       copy.addEventListener("click", async () => {
-        await copyToClipboard(plainTable(v));
+        const table = plainTable(v);
+        await copyToClipboard(table, table);
         copy.textContent = "Copied";
         copy.dataset.done = "";
         setTimeout(() => { copy.textContent = "Copy HTML table"; delete copy.dataset.done; }, 1500);
@@ -381,15 +397,44 @@
       label.title = name;
       const side = tile.appendChild(el("span", "tile-side"));
       const pill = side.appendChild(el("span", "pill"));
-      side.appendChild(link ? el("span", "na", "↗") : el("span", "m", value ? value.textContent.trim() : ""));
-      tiles.push({ name, pill });
+      const text = value ? value.textContent.trim() : "";
+      side.appendChild(link ? el("span", "na", "↗") : el("span", "m", text));
+      tiles.push({ name, pill, value: text });
       grid.appendChild(tile);
     }
     return grid;
   }
 
+  // One bullet per component with PRs in the list showing, in Repo Versions order:
+  //   • Filings UI v8.3.42
+  function pendingVersionsText() {
+    const pending = new Set();
+    for (const v of mainViews) {
+      if (currentRows(v).length) bulletKeys(v).forEach((key) => pending.add(key));
+    }
+    return versionTiles
+      .filter((t) => pending.has(t.name))
+      .map((t) => "• " + (DISPLAY_NAMES[t.name] || t.name) + (t.value ? " v" + t.value : ""))
+      .join("\n");
+  }
+
+  function buildVersionsCopy() {
+    const text = REPORT === "pre" ? "Copy Pending Items to Text" : "Copy Shipped Items to Text";
+    const copy = el("button", "copy", text);
+    copy.type = "button";
+    copy.addEventListener("click", async () => {
+      await copyToClipboard(pendingVersionsText());
+      copy.textContent = "Copied";
+      copy.dataset.done = "";
+      setTimeout(() => { copy.textContent = text; delete copy.dataset.done; }, 1500);
+    });
+    return copy;
+  }
+
   const generated = (document.querySelector("h1 + p") || { textContent: "" }).textContent.replace(/^Generated:\s*/, "");
   const tiles = [];
+  let versionTiles = [];
+  let versionsCopyEl = null;
   const main = el("main");
   const hero = main.appendChild(el("div", "hero"));
   hero.appendChild(el("h1", null, REPORT === "pre" ? "Waiting to go to TEST" : LATEST ? "Shipped to TEST (" + LATEST + " cycle)" : "Shipped to TEST"));
@@ -398,8 +443,13 @@
   mainViews.forEach((v) => cards.appendChild(buildCard(v)));
   for (const section of sections) {
     if (section.list) {
-      main.appendChild(el("div", "sec-t", section.title));
+      const heading = main.appendChild(el("div", "sec-t", section.title));
+      const before = tiles.length;
       main.appendChild(buildTiles(section, tiles));
+      if (section.title === VERSIONS_TITLE) {
+        versionTiles = tiles.slice(before);
+        versionsCopyEl = heading.appendChild(buildVersionsCopy());
+      }
     } else if (section.title === MISC_TITLE && section.pre) {
       main.appendChild(el("div", "sec-t", "Miscellaneous"));
       main.appendChild(buildCard(views.find((v) => v.misc)));
@@ -436,6 +486,7 @@
       for (const key of bulletKeys(v)) labels.set(key, label);
     }
     for (const t of tiles) t.pill.textContent = labels.get(t.name) || "";
+    if (versionsCopyEl) versionsCopyEl.disabled = pendingVersionsText() === "";
   }
 
   function renderAll() {
