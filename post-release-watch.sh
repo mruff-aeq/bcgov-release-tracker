@@ -390,39 +390,59 @@ email_login() {  # email_login <email> <sha>
 printf '%-6s %-9s %-8s %-16s %-9s %-21s %-30s\n' "RUN" "ENV" "RESULT" "ACTOR" "COMMIT" "CREATED (UTC)" "MESSAGE"
 printf '%-6s %-9s %-8s %-16s %-9s %-21s %-30s\n' "------" "-------" "------" "----------------" "-------" "---------------------" "------------------------------"
 
-# One listing gets the last 50 workflow_dispatch runs with everything the table
-# needs: run number, commit, conclusion, time, actor and commit subject. We
-# then keep the newest COUNT. (No per-run API calls — keeps us well under the
-# anonymous rate limit.)
-# Fetched LIST_FETCHES times and unioned (see api_union) so a stale replica
+# Run table. Pages of 50 workflow_dispatch runs, newest first, each page
+# fetched LIST_FETCHES times and unioned (see api_union) so a stale replica
 # can't silently drop the newest runs and shift the release boundary back.
-RUNS_JSON=$(api_union "/repos/$REPO/actions/workflows/$WORKFLOW/runs?event=workflow_dispatch&per_page=50" .workflow_runs run_number \
-  | jq '{workflow_runs: .}') || {
-  echo "error: failed to fetch runs for $REPO ($WORKFLOW)." >&2
-  exit 1
-}
-
-rows=()
+#   * Runs still `waiting` for a reviewer are left out entirely: nothing was
+#     deployed, and counted as a test row one hid the real pending PRs
+#     (2026-12-30: bcgov/lear #969 sat unapproved for a day).
+#   * The table shows the newest COUNT runs, then keeps going until it holds
+#     TWO `test` rows: post needs both bounds of the release window, and the
+#     page's dynamic mode offers the previous test push as a point. Further
+#     pages are fetched when the first 50 don't reach the second test row
+#     (RUN_PAGES caps that, default 4 = 200 runs).
+# No per-run API calls beyond get_env — keeps us well under the rate limit.
 TEST_ROWS=()  # the run log's `test` rows: the bounds offered by dynamic mode
-while IFS= read -r line; do
-  rows+=("$line")
-done < <(printf '%s' "$RUNS_JSON" | jq -r --argjson n "$COUNT" '
-  .workflow_runs[:$n][] |
-  [ (.run_number|tostring),
-    .head_sha,
-    (.conclusion // .status // "?"),
-    .created_at,
-    (.actor.login // "-"),
-    ((.head_commit.message // "") | split("\n")[0]) ] | @tsv')
+RUN_PAGES="${RUN_PAGES:-4}"
+shown=0; tests=0; page=1
+RUNS_JSON='{"workflow_runs":[]}'
+while :; do
+  if ! api_union "/repos/$REPO/actions/workflows/$WORKFLOW/runs?event=workflow_dispatch&per_page=50&page=$page" .workflow_runs run_number \
+       > "$ENV_CACHE_DIR/runs.raw.json"; then
+    if [ "$page" -eq 1 ]; then echo "error: failed to fetch runs for $REPO ($WORKFLOW)." >&2; exit 1; fi
+    break
+  fi
+  raw_n=$(jq length "$ENV_CACHE_DIR/runs.raw.json")
+  jq '[.[] | select((.conclusion // .status) != "waiting")]' "$ENV_CACHE_DIR/runs.raw.json" > "$ENV_CACHE_DIR/runs.$page.json"
+  # Bodies go through files: a 50-run page is far too big for a jq --argjson argument.
+  RUNS_JSON=$(jq -s '{workflow_runs: add}' "$ENV_CACHE_DIR"/runs.[0-9]*.json)
 
-for line in "${rows[@]}"; do
-  IFS=$'\t' read -r num sha concl created actor msg <<< "$line"
-  env=$(get_env "$sha" "$created" 1)
-  [ "$env" = "test" ] && TEST_ROWS+=("$num"$'\t'"$sha"$'\t'"${created:0:10}"$'\t'"$concl")
-  sha7="${sha:0:7}"
-  created="${created%Z}"; created="${created/T/ }"
-  msg=$(printf '%s' "$msg" | cut -c1-29)
-  printf '#%-5s %-9s %-8s %-16s %-9s %-21s %-30s\n' "$num" "$env" "$concl" "$actor" "$sha7" "$created" "$msg"
+  while IFS=$'\t' read -r num sha concl created actor msg; do
+    [ -z "$num" ] && continue
+    if [ "$shown" -ge "$COUNT" ] && [ "$tests" -ge 2 ]; then break; fi
+    env=$(get_env "$sha" "$created" 1)
+    if [ "$env" = "test" ]; then
+      tests=$((tests+1))
+      TEST_ROWS+=("$num"$'\t'"$sha"$'\t'"${created:0:10}"$'\t'"$concl")
+    fi
+    sha7="${sha:0:7}"
+    created="${created%Z}"; created="${created/T/ }"
+    msg=$(printf '%s' "$msg" | cut -c1-29)
+    printf '#%-5s %-9s %-8s %-16s %-9s %-21s %-30s\n' "$num" "$env" "$concl" "$actor" "$sha7" "$created" "$msg"
+    shown=$((shown+1))
+  # Here-string: jq finishes before the loop runs, so the early break can't hit it mid-write.
+  done <<< "$(jq -r '.[] |
+    [ (.run_number|tostring),
+      .head_sha,
+      (.conclusion // .status // "?"),
+      .created_at,
+      (.actor.login // "-"),
+      ((.head_commit.message // "") | split("\n")[0]) ] | @tsv' "$ENV_CACHE_DIR/runs.$page.json")"
+
+  if [ "$shown" -ge "$COUNT" ] && [ "$tests" -ge 2 ]; then break; fi
+  [ "$raw_n" -lt 50 ] && break           # last page
+  [ "$page" -ge "$RUN_PAGES" ] && break
+  page=$((page+1))
 done
 
 # --- second table: merged PRs shipped in the latest test deploy --------------
