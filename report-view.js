@@ -115,11 +115,20 @@
     return REPORT === "pre" ? currentRows(v).length === 0 : !inCurrentCycle(v);
   }
 
-  // Always describes the default list, whichever mode is showing.
+  // Describes the default list (optimistic mode).
   function statusLabel(v) {
     const count = v.d ? v.d.optimistic.length : 0;
     if (REPORT === "pre") return count ? count + " pending" : "";
     return inCurrentCycle(v) ? "latest test push · " + v.latest : "";
+  }
+
+  // Repo Versions / Repo CD pill: the same count the Components sidebar shows
+  // for the list in view, so the tiles never disagree with the sidebar.
+  function tileLabel(v) {
+    if (!dynamic) return statusLabel(v);
+    const n = currentRows(v).length;
+    if (!n) return "";
+    return REPORT === "pre" ? n + " pending" : n + (n === 1 ? " PR" : " PRs") + " in range";
   }
 
   function pointLabel(p) {
@@ -481,7 +490,7 @@
 
     const labels = new Map();
     for (const v of mainViews) {
-      const label = statusLabel(v);
+      const label = tileLabel(v);
       if (!label) continue;
       for (const key of bulletKeys(v)) labels.set(key, label);
     }

@@ -200,6 +200,13 @@ api_union() {
 # Fetch the repo's recent deployments once; reused to resolve every run's env.
 # 100 covers a wide window even for repos with frequent auto-deploys to dev.
 DEPLOYS_JSON=$(api_union "/repos/$REPO/deployments?per_page=100" . created_at) || DEPLOYS_JSON='[]'
+# get_env answers, one file per commit, so the deep lookups the printed rows
+# paid for are reused by the test-bounding scan below (get_env runs in $(...)
+# subshells, so a variable could not carry them). deep.* files count the deep
+# API calls made so far; DEEP_LIMIT caps them per invocation.
+ENV_CACHE_DIR=$(mktemp -d)
+trap 'rm -rf "$ENV_CACHE_DIR"' EXIT
+DEEP_LIMIT="${DEEP_LIMIT:-25}"
 
 # Resolve the deploy environment for a run, given its commit SHA + start time.
 # A run's deployment shares its SHA and is created a few seconds later, so we
@@ -207,25 +214,33 @@ DEPLOYS_JSON=$(api_union "/repos/$REPO/deployments?per_page=100" . created_at) |
 # ISO-8601 'Z' timestamps compare correctly as plain strings.
 get_env() {  # get_env <full-sha> <created_at> [deep]
   local sha="$1" t="$2" deep="${3:-0}" env
+  if [ -f "$ENV_CACHE_DIR/$sha" ]; then cat "$ENV_CACHE_DIR/$sha"; return; fi
   env=$(printf '%s' "$DEPLOYS_JSON" | jq -r --arg sha "${sha:0:7}" --arg t "$t" '
     [ .[] | select((.sha[0:7]) == $sha and .created_at >= $t) ]
     | sort_by(.created_at) | (.[0].environment // "?")')
   # The recent-deployments cache is the latest 100 deployments repo-wide. On a
   # busy monorepo like bcgov/lear that only spans a couple of weeks, so a run
   # that deployed longer ago than that window isn't in it and resolves to "?".
-  # When deep=1 (used only for the few rows the table actually prints, not the
-  # 50-run test-bounding scan), fall back to a query filtered by this run's FULL
-  # commit SHA — the deployments ?sha= filter needs the full SHA, not a prefix —
-  # which returns that commit's deployments regardless of age. Costs at most one
-  # extra API call per printed row, and only when the cache couldn't resolve it.
-  if [ "$env" = "?" ] && [ "$deep" = "1" ]; then
+  # When deep=1, fall back to a query filtered by this run's FULL commit SHA —
+  # the deployments ?sha= filter needs the full SHA, not a prefix — which
+  # returns that commit's deployments regardless of age. One extra API call per
+  # unresolved run, at most DEEP_LIMIT per invocation. The printed rows and the
+  # test-bounding scan both use it: 2026-12-21 the scan was shallow-only, so on
+  # bcgov/lear a queue service whose last test push was older than the 100
+  # cached deployments got no bound and an empty default list, while its run
+  # log (deep) still showed that test run.
+  if [ "$env" = "?" ] && [ "$deep" = "1" ] && [ "$(ls "$ENV_CACHE_DIR" | grep -c '^deep\.')" -lt "$DEEP_LIMIT" ]; then
     local by_sha
+    : > "$ENV_CACHE_DIR/deep.$sha"
     by_sha=$(api "/repos/$REPO/deployments?sha=$sha&per_page=100") || by_sha=""
     if [ -n "$by_sha" ]; then
       env=$(printf '%s' "$by_sha" | jq -r --arg t "$t" '
         [ .[] | select(.created_at >= $t) ]
         | sort_by(.created_at) | (.[0].environment // "?")')
     fi
+    printf '%s' "$env" > "$ENV_CACHE_DIR/$sha"
+  elif [ "$env" != "?" ]; then
+    printf '%s' "$env" > "$ENV_CACHE_DIR/$sha"
   fi
   printf '%s' "$env"
 }
@@ -263,7 +278,7 @@ ensure_clone() {
     mkdir -p "$CLONE_DIR"
   else
     CLONE_DIR=$(mktemp -d)
-    trap 'rm -rf "$CLONE_DIR"' EXIT
+    trap 'rm -rf "$CLONE_DIR" "$ENV_CACHE_DIR"' EXIT
   fi
   if git clone --quiet --filter=blob:none --no-checkout "https://github.com/$REPO.git" "$CLONE_DIR" 2>/dev/null; then
     CLONE_STATE=ok; return 0
@@ -402,11 +417,13 @@ if [ "$TEST_RELEASE" -eq 1 ]; then
   # workflows that all deploy to one shared `test` environment — the global
   # latest could belong to a different component. We scan all fetched runs
   # (up to 50), not just the COUNT shown above, so an older test deploy is
-  # still found if the most recent runs went to dev/prod.
+  # still found if the most recent runs went to dev/prod. Deep lookups (cached
+  # from the printed rows, capped by DEEP_LIMIT) so an old test run that fell
+  # out of the 100-deployment cache still bounds the list.
   STOP_SHA=""; STOP_WHEN=""
   while IFS=$'\t' read -r rsha rcreated; do
     [ -z "$rsha" ] && continue
-    if [ "$(get_env "$rsha" "$rcreated")" = "test" ]; then
+    if [ "$(get_env "$rsha" "$rcreated" 1)" = "test" ]; then
       STOP_SHA="${rsha:0:7}"
       STOP_WHEN="${rcreated:0:10}"
       break
