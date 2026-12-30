@@ -16,12 +16,12 @@
     "business-edit-ui": "Edit UI",
     "business-filings-ui": "Filings UI",
     "business-create-ui": "Create UI",
-    "business-registry-dashboard": "Business Registry Dashboard",
-    "corps": "Corps UI",
-    "coops": "Coops UI",
-    "person-roles": "Business People UI",
-    "registry-home": "Registry Home UI",
-    "business-dashboard": "Business Dashboard UI",
+    "web/business-registry-dashboard": "Business Registry Dashboard",
+    "web/corps": "Corps UI",
+    "web/coops": "Coops UI",
+    "web/person-roles": "Business People UI",
+    "web/registry-home": "Registry Home UI",
+    "web/business-dashboard": "Business Dashboard UI",
     "legal-api": "Business API",
     "queue_services/business-bn": "Business BN",
     "queue_services/business-digital-credentials": "Business Digital Credentials",
@@ -484,7 +484,7 @@
       const a = nav.appendChild(el("a", isQuiet(v) ? "dim" : ""));
       a.href = "#" + v.id;
       v.navEl = a;
-      const shown = v.path ? v.path.split("/").pop() : v.name.replace("bcgov/", "");
+      const shown = v.path || v.name.replace("bcgov/", "");  // full path: web/coops, queue_services/business-bn
       a.appendChild(el("span", null, shown));
       const warn = navWarning(v);
       if (warn) a.appendChild(warn);
