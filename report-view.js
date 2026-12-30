@@ -11,24 +11,6 @@
   const HEAD_CACHE_MS = 5 * 60 * 1000;
   const MISC_TITLE = "Miscellaneous business-ui";
   const VERSIONS_TITLE = "Repo Versions";
-  // Release-note names for the Repo Versions tiles, keyed by tile name.
-  const DISPLAY_NAMES = {
-    "business-edit-ui": "Edit UI",
-    "business-filings-ui": "Filings UI",
-    "business-create-ui": "Create UI",
-    "web/business-registry-dashboard": "Business Registry Dashboard",
-    "web/corps": "Corps UI",
-    "web/coops": "Coops UI",
-    "web/person-roles": "Business People UI",
-    "web/registry-home": "Registry Home UI",
-    "web/business-dashboard": "Business Dashboard UI",
-    "legal-api": "Business API",
-    "queue_services/business-bn": "Business BN",
-    "queue_services/business-digital-credentials": "Business Digital Credentials",
-    "queue_services/business-emailer": "Business Emailer",
-    "queue_services/business-filer": "Business Filer",
-    "queue_services/business-pay": "Business Pay",
-  };
   let dynamic = true;
 
   function el(tag, className, text) {
@@ -418,8 +400,10 @@
     return grid;
   }
 
-  // One bullet per component with PRs in the list showing, in Repo Versions order:
-  //   • Filings UI v8.3.42
+  // One bullet per component with PRs in the list showing, in Repo Versions order,
+  // named exactly as the Repo Versions tile (full path for web/ and queue_services/):
+  //   • business-filings-ui v8.3.42
+  //   • web/coops v0.1.3
   function pendingVersionsText() {
     const pending = new Set();
     for (const v of mainViews) {
@@ -427,7 +411,7 @@
     }
     return versionTiles
       .filter((t) => pending.has(t.name))
-      .map((t) => "• " + (DISPLAY_NAMES[t.name] || t.name) + (t.value ? " v" + t.value : ""))
+      .map((t) => "• " + t.name + (t.value ? " v" + t.value : ""))
       .join("\n");
   }
 
