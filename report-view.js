@@ -40,7 +40,7 @@
     });
   }
 
-  // Latest push, wrapped in a green span; run logs are newest-first.
+  // Latest push, wrapped in a green span (one or several lines); run logs are newest-first.
   function markRunLine(pre, pattern) {
     const text = pre.firstChild;
     const match = text && text.textContent.match(pattern);
@@ -271,9 +271,12 @@
     v.bodyEl = card.appendChild(el("div"));
     const isLatestPush = v.d && (REPORT === "pre" || inCurrentCycle(v));
     if (isLatestPush) {
+      // Pre: the newest test row. Post: the newest test row plus every row
+      // below it down to (not including) the previous test row, i.e. the
+      // runs that make up the latest test push.
       markRunLine(v.pre, REPORT === "pre"
         ? /^#\d+\s{2,}test\s{2,}.*$/m
-        : new RegExp("^#\\d+\\s{2,}test\\s{2,}.*" + v.latest + ".*$", "m"));
+        : /^#\d+\s{2,}test\s{2,}.*(?:\n(?!#\d+\s{2,}test\s{2,}).*)*/m);
     }
     return card;
   }
