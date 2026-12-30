@@ -200,10 +200,15 @@ api_union() {
 # Fetch the repo's recent deployments once; reused to resolve every run's env.
 # 100 covers a wide window even for repos with frequent auto-deploys to dev.
 DEPLOYS_JSON=$(api_union "/repos/$REPO/deployments?per_page=100" . created_at) || DEPLOYS_JSON='[]'
-# get_env answers, one file per commit, so the deep lookups the printed rows
-# paid for are reused by the test-bounding scan below (get_env runs in $(...)
-# subshells, so a variable could not carry them). deep.* files count the deep
-# API calls made so far; DEEP_LIMIT caps them per invocation.
+# get_env answers, one file per (commit, run start), so the deep lookups the
+# printed rows paid for are reused by the test-bounding scan below (get_env
+# runs in $(...) subshells, so a variable could not carry them). deep.* files
+# hold the per-commit deployments fetched so far and count the deep API calls;
+# DEEP_LIMIT caps them per invocation. The key MUST include the run start:
+# a commit redeployed by hand has several runs (test, then prod days later)
+# and a per-commit cache gave every one of them the env of the run resolved
+# first. 2026-12-30 business-edit-ui #1019 (test) showed as prod next to
+# #1020 (prod), both 74aa4b7.
 ENV_CACHE_DIR=$(mktemp -d)
 trap 'rm -rf "$ENV_CACHE_DIR"' EXIT
 DEEP_LIMIT="${DEEP_LIMIT:-25}"
@@ -213,8 +218,9 @@ DEEP_LIMIT="${DEEP_LIMIT:-25}"
 # pick the earliest deployment with the same 7-char SHA at/after the run start.
 # ISO-8601 'Z' timestamps compare correctly as plain strings.
 get_env() {  # get_env <full-sha> <created_at> [deep]
-  local sha="$1" t="$2" deep="${3:-0}" env
-  if [ -f "$ENV_CACHE_DIR/$sha" ]; then cat "$ENV_CACHE_DIR/$sha"; return; fi
+  local sha="$1" t="$2" deep="${3:-0}" env key
+  key="${sha}_${t//[^0-9A-Za-z]/-}"   # one answer per (commit, run start)
+  if [ -f "$ENV_CACHE_DIR/$key" ]; then cat "$ENV_CACHE_DIR/$key"; return; fi
   env=$(printf '%s' "$DEPLOYS_JSON" | jq -r --arg sha "${sha:0:7}" --arg t "$t" '
     [ .[] | select((.sha[0:7]) == $sha and .created_at >= $t) ]
     | sort_by(.created_at) | (.[0].environment // "?")')
@@ -229,18 +235,24 @@ get_env() {  # get_env <full-sha> <created_at> [deep]
   # bcgov/lear a queue service whose last test push was older than the 100
   # cached deployments got no bound and an empty default list, while its run
   # log (deep) still showed that test run.
-  if [ "$env" = "?" ] && [ "$deep" = "1" ] && [ "$(ls "$ENV_CACHE_DIR" | grep -c '^deep\.')" -lt "$DEEP_LIMIT" ]; then
-    local by_sha
-    : > "$ENV_CACHE_DIR/deep.$sha"
-    by_sha=$(api "/repos/$REPO/deployments?sha=$sha&per_page=100") || by_sha=""
+  if [ "$env" = "?" ] && [ "$deep" = "1" ]; then
+    local by_sha=""
+    if [ -f "$ENV_CACHE_DIR/deep.$sha" ]; then
+      by_sha=$(cat "$ENV_CACHE_DIR/deep.$sha")   # this commit's deployments, fetched for an earlier run
+    elif [ "$(ls "$ENV_CACHE_DIR" | grep -c '^deep\.')" -lt "$DEEP_LIMIT" ]; then
+      by_sha=$(api "/repos/$REPO/deployments?sha=$sha&per_page=100") || by_sha=""
+      printf '%s' "$by_sha" > "$ENV_CACHE_DIR/deep.$sha"
+    else
+      printf '%s' "$env"; return   # over the deep budget: not cached, same as before
+    fi
     if [ -n "$by_sha" ]; then
       env=$(printf '%s' "$by_sha" | jq -r --arg t "$t" '
         [ .[] | select(.created_at >= $t) ]
         | sort_by(.created_at) | (.[0].environment // "?")')
     fi
-    printf '%s' "$env" > "$ENV_CACHE_DIR/$sha"
+    printf '%s' "$env" > "$ENV_CACHE_DIR/$key"
   elif [ "$env" != "?" ]; then
-    printf '%s' "$env" > "$ENV_CACHE_DIR/$sha"
+    printf '%s' "$env" > "$ENV_CACHE_DIR/$key"
   fi
   printf '%s' "$env"
 }
