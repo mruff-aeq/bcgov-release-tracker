@@ -67,6 +67,7 @@
       path: parts && parts[2] ? parts[2] : "",
       latest: d ? d.points.map((p) => p.date).sort().pop() || null : null,
       from: 0, to: 0, usable: false,
+      included: true,  // dynamic mode: the "Include in report" checkbox on the range line
     };
     if (d) {
       const at = (sha) => d.points.findIndex((p) => p.sha === sha);
@@ -97,7 +98,8 @@
   const inCurrentCycle = (v) => v.latest !== null && v.latest === LATEST;
 
   function isQuiet(v) {
-    if (dynamic || v.misc) return false;
+    if (v.misc) return false;
+    if (dynamic) return !v.included;  // unticked "Include in report": greyed out, off the sidebar count, tiles and copy text
     return REPORT === "pre" ? currentRows(v).length === 0 : !inCurrentCycle(v);
   }
 
@@ -112,6 +114,7 @@
   // for the list in view, so the tiles never disagree with the sidebar.
   function tileLabel(v) {
     if (!dynamic) return statusLabel(v);
+    if (!v.included) return "";
     const n = currentRows(v).length;
     if (!n) return "";
     return REPORT === "pre" ? n + " pending" : n + (n === 1 ? " PR" : " PRs") + " in range";
@@ -140,10 +143,28 @@
     return select;
   }
 
+  // Dynamic mode: "Include in report" checkbox, ticked by default. Unticking a
+  // component greys its card out and drops it from the Components count, the
+  // version/CD tile pills and "Copy ... Items to Text".
+  function includeBox(v) {
+    const label = el("label", "inc");
+    const box = label.appendChild(el("input"));
+    box.type = "checkbox";
+    box.checked = v.included;
+    box.addEventListener("change", () => {
+      v.included = box.checked;
+      renderRows(v);
+      renderSummary();
+    });
+    label.append("Include in report");
+    return label;
+  }
+
   function renderRange(v) {
     const { d, rangeEl } = v;
     rangeEl.replaceChildren();
     if (!d) return;
+    if (dynamic && !v.misc) rangeEl.appendChild(includeBox(v));
     if (dynamic && !v.usable) {
       rangeEl.textContent = "Custom range needs " + (d.kind === "post" ? "two test runs" : "a test run")
         + " in the log above; showing the default list.";
@@ -180,6 +201,7 @@
       v.statusEl.textContent = dynamic ? rows.length + (rows.length === 1 ? " PR" : " PRs") + " in range" : statusLabel(v);
       v.statusEl.classList.toggle("blue", dynamic);
       v.noteEl.textContent = !isQuiet(v) ? ""
+        : dynamic ? "excluded from report"
         : REPORT === "pre" ? "nothing pending"
         : v.latest ? "not in this cycle · last push " + v.latest : "not in this cycle";
     }
@@ -464,10 +486,10 @@
   const nav = el("nav");
 
   function renderSummary() {
-    const total = mainViews.reduce((n, v) => n + currentRows(v).length, 0);
+    const total = mainViews.reduce((n, v) => n + (isQuiet(v) ? 0 : currentRows(v).length), 0);
     const active = mainViews.filter((v) => !isQuiet(v)).length;
     const count = mainViews.length;
-    heroSub.textContent = dynamic ? "Custom ranges: " + total + " PRs across " + count + " components"
+    heroSub.textContent = dynamic ? "Custom ranges: " + total + " PRs across " + active + " of " + count + " components"
       : REPORT === "pre" ? total + " merged PRs pending across " + active + " of " + count + " components"
       : active + " of " + count + " components were part of the latest push";
 
