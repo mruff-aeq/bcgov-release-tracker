@@ -522,19 +522,23 @@
   }
 
   function buildTopBar() {
+    // Three zones: left = repo link, middle = page tabs + generated time,
+    // right = view mode + "Download this page".
     const top = el("header", "top");
     const bar = top.appendChild(el("div", "top-in"));
-    const brand = bar.appendChild(externalLink("BC Gov Release Reports", "https://github.com/mruff-aeq/bcgov-release-tracker"));
+    const left = bar.appendChild(el("div", "top-l"));
+    const middle = bar.appendChild(el("div", "top-m"));
+    const right = bar.appendChild(el("div", "top-r"));
+    const brand = left.appendChild(externalLink("BC Gov Release Reports", "https://github.com/mruff-aeq/bcgov-release-tracker"));
     brand.className = "brand";
-    const tabs = bar.appendChild(el("div", "seg"));
+    const tabs = middle.appendChild(el("div", "seg"));
     for (const [key, text] of [["pre", "Pre-release"], ["post", "Post-release"]]) {
       const a = tabs.appendChild(el("a", null, text));
       a.href = REPORT_LINKS[key];
       if (key === REPORT) a.setAttribute("aria-current", "page");
     }
-    bar.appendChild(el("div", "grow"));
-    bar.appendChild(el("div", "gen", generated));
-    const modes = bar.appendChild(el("div", "seg"));
+    middle.appendChild(el("div", "gen", generated));
+    const modes = right.appendChild(el("div", "seg"));
     const buttons = [["Optimistic", false], ["Dynamic", true]].map(([text, value]) => {
       const button = modes.appendChild(el("button", null, text));
       button.type = "button";
@@ -546,7 +550,50 @@
       });
       return [button, value];
     });
+    right.appendChild(buildDownload());
     return top;
+  }
+
+  // "Download this page": the page as it looks right now (mode, ranges,
+  // Include ticks, head checks) as one standalone .html: stylesheet inlined,
+  // scripts dropped, form state baked into the markup.
+  async function pageSnapshot() {
+    const root = document.documentElement.cloneNode(true);
+    root.querySelectorAll("script").forEach((n) => n.remove());
+    const link = document.querySelector("link[rel=stylesheet]");
+    let css = "";
+    try { css = link ? await (await fetch(link.href)).text() : ""; } catch {}
+    if (!css) {
+      try { css = [...document.styleSheets].map((sheet) => [...sheet.cssRules].map((r) => r.cssText).join("\n")).join("\n"); } catch {}
+    }
+    root.querySelectorAll("link[rel=stylesheet]").forEach((n) => n.remove());
+    const style = document.createElement("style");
+    style.textContent = css;
+    (root.querySelector("head") || root).appendChild(style);
+    const live = { select: [...document.querySelectorAll("select")], box: [...document.querySelectorAll("input[type=checkbox]")] };
+    root.querySelectorAll("select").forEach((sel, i) => {
+      [...sel.options].forEach((o) => o.toggleAttribute("selected", live.select[i] && o.value === live.select[i].value));
+    });
+    root.querySelectorAll("input[type=checkbox]").forEach((box, i) => box.toggleAttribute("checked", !!(live.box[i] && live.box[i].checked)));
+    root.querySelectorAll("a.brand, .seg a").forEach((a) => { a.href = new URL(a.getAttribute("href"), location.href).href; });
+    return "<!DOCTYPE html>\n" + root.outerHTML;
+  }
+
+  function buildDownload() {
+    const button = el("button", "copy dl", "Download this page");
+    button.type = "button";
+    button.addEventListener("click", async () => {
+      const html = await pageSnapshot();
+      const stamp = generated.replace(/[^0-9A-Za-z]+/g, "-").replace(/^-|-$/g, "");
+      const a = el("a");
+      a.href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+      a.download = REPORT + "-release-report-" + (dynamic ? "dynamic" : "optimistic") + (stamp ? "-" + stamp : "") + ".html";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    });
+    return button;
   }
 
   const top = buildTopBar();

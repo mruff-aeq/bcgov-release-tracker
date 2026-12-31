@@ -14,8 +14,13 @@ a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 
 .top { position: sticky; top: 0; z-index: 10; background: rgba(255, 255, 255, .92); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
-.top-in { max-width: 1320px; margin: 0 auto; padding: 12px 24px; display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
-.brand { font-weight: 650; font-size: 15px; letter-spacing: -.01em; color: var(--ink); }
+.top-in { max-width: 1320px; margin: 0 auto; padding: 12px 24px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 20px; }
+.top-l, .top-m, .top-r { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.top-m { justify-content: center; }
+.top-r { justify-content: flex-end; }
+.brand { font-weight: 650; font-size: 15px; letter-spacing: -.01em; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.copy.dl { padding: 7px 12px; font-size: 13px; }
+@media (max-width: 900px) { .top-in { grid-template-columns: 1fr; } .top-m, .top-r { justify-content: flex-start; flex-wrap: wrap; } }
 .seg { display: inline-flex; padding: 3px; background: #eceef2; border-radius: 9px; }
 .seg a, .seg button { border: 0; background: none; font-family: inherit; font-size: 13px; line-height: 1; font-weight: 500; color: var(--muted); padding: 7px 14px; border-radius: 7px; cursor: pointer; }
 .seg a:hover { text-decoration: none; }
