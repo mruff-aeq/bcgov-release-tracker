@@ -403,14 +403,16 @@
     return grid;
   }
 
-  // One bullet per component with PRs in the list showing, in Repo Versions order,
-  // named exactly as the Repo Versions tile (full path for web/ and queue_services/):
+  // One bullet per component whose Repo Versions tile carries a pill in the
+  // mode showing (tileLabel: optimistic = pending / latest test push, dynamic =
+  // PRs in range), in Repo Versions order, named exactly as the tile (full
+  // path for web/ and queue_services/):
   //   • business-filings-ui v8.3.42
   //   • web/coops v0.1.3
   function pendingVersionsText() {
     const pending = new Set();
     for (const v of mainViews) {
-      if (currentRows(v).length) bulletKeys(v).forEach((key) => pending.add(key));
+      if (tileLabel(v)) bulletKeys(v).forEach((key) => pending.add(key));
     }
     return versionTiles
       .filter((t) => pending.has(t.name))
