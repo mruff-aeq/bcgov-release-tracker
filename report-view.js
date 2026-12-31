@@ -391,12 +391,15 @@
       const value = li.querySelector("ul li");
       const tile = link ? externalLink("", link.href) : el("div");
       tile.className = "tile";
-      const label = tile.appendChild(el("span", "tile-name", name));
+      // Two lines: the pill (latest test push / N pending / N PRs in range) on
+      // top, then the full name with its version or link arrow. One line cut
+      // the long web/ and queue_services/ names off.
+      const pill = tile.appendChild(el("span", "pill"));
+      const row = tile.appendChild(el("span", "tile-row"));
+      const label = row.appendChild(el("span", "tile-name", name));
       label.title = name;
-      const side = tile.appendChild(el("span", "tile-side"));
-      const pill = side.appendChild(el("span", "pill"));
       const text = value ? value.textContent.trim() : "";
-      side.appendChild(link ? el("span", "na", "↗") : el("span", "m", text));
+      row.appendChild(link ? el("span", "na", "↗") : el("span", "m", text));
       tiles.push({ name, pill, value: text });
       grid.appendChild(tile);
     }
