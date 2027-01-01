@@ -386,9 +386,10 @@ printf '%-6s %-9s %-8s %-16s %-9s %-21s %-30s\n' "------" "-------" "------" "--
 # Run table. Pages of 50 workflow_dispatch runs, newest first, each page
 # fetched LIST_FETCHES times and unioned (see api_union) so a stale replica
 # can't silently drop the newest runs and shift the release boundary back.
-#   * Runs still `waiting` for a reviewer are left out entirely: nothing was
-#     deployed, and counted as a test row one hid the real pending PRs
-#     (2026-12-30: bcgov/lear #969 sat unapproved for a day).
+#   * Only runs that concluded `success` are kept. Anything else (cancelled,
+#     failure, waiting for a reviewer, in progress) did not ship, and counted
+#     as a test row it gives a false release bound that hides real PRs
+#     (2026-12-30: bcgov/lear #969 sat unapproved, then was cancelled).
 #   * The table shows the newest COUNT runs, then keeps going until it holds
 #     TWO `test` rows: post needs both bounds of the release window, and the
 #     page's dynamic mode offers the previous test push as a point. Further
@@ -406,7 +407,7 @@ while :; do
     break
   fi
   raw_n=$(jq length "$ENV_CACHE_DIR/runs.raw.json")
-  jq '[.[] | select((.conclusion // .status) != "waiting")]' "$ENV_CACHE_DIR/runs.raw.json" > "$ENV_CACHE_DIR/runs.$page.json"
+  jq '[.[] | select(.conclusion == "success")]' "$ENV_CACHE_DIR/runs.raw.json" > "$ENV_CACHE_DIR/runs.$page.json"
   # Bodies go through files: a 50-run page is far too big for a jq --argjson argument.
   RUNS_JSON=$(jq -s '{workflow_runs: add}' "$ENV_CACHE_DIR"/runs.[0-9]*.json)
 
